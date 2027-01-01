@@ -50,4 +50,12 @@
       {% endfor %}
     </section>
   {% endif %}
+  {% if more_stories %}
+    <section class="panel">
+      <div class="panel-head"><h2>more stories</h2></div>
+      {% for experience in more_stories %}
+        {% include "experiences/_row.html" %}
+      {% endfor %}
+    </section>
+  {% endif %}
 {% endblock %}

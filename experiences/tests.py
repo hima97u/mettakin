@@ -557,6 +557,108 @@ class ListedExperienceOrderingTests(TestCase):
         self.assertEqual(list(response.context["experiences"]), [self.second, self.first])
 
 
+class MoreStoriesTests(TestCase):
+    def setUp(self):
+        self.author = member()
+        self.practice = Practice.named("Test practice")
+        self.phenomena = Phenomenon.from_names(["Test phenomenon one", "Test phenomenon two"])
+        self.shown = experience(self.author, practice=self.practice, title="Test shown")
+        self.shown.phenomena.set(self.phenomena)
+        self.url = self.shown.get_absolute_url()
+
+    def test_related_stories_come_first_then_newest_others_up_to_five(self):
+        older_practice = experience(
+            self.author, practice=self.practice, title="Test practice match"
+        )
+        older_phenomena = experience(self.author, title="Test phenomena match")
+        older_phenomena.phenomena.set(self.phenomena)
+        both = experience(self.author, practice=self.practice, title="Test both match")
+        both.phenomena.set(self.phenomena)
+        unrelated = [experience(self.author, title=f"Test unrelated {n}") for n in range(4)]
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(
+            list(response.context.get("more_stories", [])),
+            [both, older_phenomena, older_practice, unrelated[3], unrelated[2]],
+        )
+        self.assertContains(response, "more stories")
+        self.assertContains(response, both.get_absolute_url(), count=1)
+        self.assertNotContains(response, unrelated[1].get_absolute_url())
+
+    def test_only_five_newest_related_stories_when_there_are_more(self):
+        related = [
+            experience(self.author, practice=self.practice, title=f"Test related {n}")
+            for n in range(6)
+        ]
+        unrelated = experience(self.author, title="Test newest unrelated")
+        response = self.client.get(self.url)
+        self.assertEqual(
+            list(response.context.get("more_stories", [])), list(reversed(related[1:]))
+        )
+        self.assertNotContains(response, unrelated.get_absolute_url())
+
+    def test_story_parent_and_answers_are_not_repeated(self):
+        parent = experience(self.author, practice=self.practice, title="Test parent")
+        self.shown.in_response_to = parent
+        self.shown.save(update_fields=["in_response_to"])
+        answer = experience(
+            self.author, practice=self.practice, title="Test answer", in_response_to=self.shown
+        )
+        other = experience(self.author, title="Test other")
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(list(response.context.get("more_stories", [])), [other])
+        self.assertContains(response, parent.get_absolute_url(), count=1)
+        self.assertContains(response, answer.get_absolute_url(), count=1)
+        self.assertContains(response, other.get_absolute_url(), count=1)
+
+    def test_only_stories_the_reader_can_open_are_suggested(self):
+        public = experience(self.author, title="Test public suggestion")
+        community = experience(
+            self.author,
+            Experience.Visibility.COMMUNITY,
+            practice=self.practice,
+            title="Test community suggestion",
+        )
+        hidden = experience(
+            self.author,
+            practice=self.practice,
+            hidden_reason="Test reason.",
+            title="Test hidden suggestion",
+        )
+        withdrawn = experience(
+            member("test-withdrawn"), practice=self.practice, title="Test withdrawn suggestion"
+        )
+        withdrawn.author.withdraw_consent()
+
+        response = self.client.get(self.url)
+        self.assertEqual(list(response.context.get("more_stories", [])), [public])
+        for private in (community, hidden, withdrawn):
+            self.assertNotContains(response, private.get_absolute_url())
+
+        self.client.force_login(member("test-reader"))
+        response = self.client.get(self.url)
+        self.assertEqual(list(response.context.get("more_stories", [])), [community, public])
+        self.assertNotContains(response, hidden.get_absolute_url())
+        self.assertNotContains(response, withdrawn.get_absolute_url())
+
+    def test_untagged_story_uses_newest_first_including_untagged_stories(self):
+        self.shown.practice = None
+        self.shown.save(update_fields=["practice"])
+        self.shown.phenomena.clear()
+        older = experience(self.author, title="Test older untagged")
+        newer = experience(self.author, practice=self.practice, title="Test newer tagged")
+        response = self.client.get(self.url)
+        self.assertEqual(list(response.context.get("more_stories", [])), [newer, older])
+
+    def test_no_panel_when_no_other_story_is_visible(self):
+        response = self.client.get(self.url)
+        self.assertEqual(list(response.context.get("more_stories", [])), [])
+        self.assertNotContains(response, "more stories")
+
+
 class StoryDateTests(TestCase):
     def setUp(self):
         self.story = experience(member())

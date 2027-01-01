@@ -85,6 +85,17 @@ class ExperienceQuerySet(models.QuerySet):
             .order_by("-created_at", "-pk")
         )
 
+    def more_stories(self, shown):
+        candidates = self.exclude(pk__in=(shown.pk, shown.in_response_to_id)).exclude(
+            in_response_to=shown
+        )
+        matching = models.Q(phenomena__in=shown.phenomena.all())
+        if shown.practice_id:
+            matching |= models.Q(practice_id=shown.practice_id)
+        related = Experience.objects.filter(matching).values("pk")
+        rank = models.Case(models.When(pk__in=related, then=0), default=1)
+        return candidates.order_by(rank, "-created_at", "-pk")[:5]
+
 
 class Experience(Hideable):
     KIND = "story"

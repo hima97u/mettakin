@@ -86,6 +86,7 @@ def experience(request, pk, slug):
         "experience": shown,
         "parent": visible.filter(pk=shown.in_response_to_id).first(),
         "responses": Experience.objects.listed(request.user).filter(in_response_to=shown),
+        "more_stories": Experience.objects.listed(request.user).more_stories(shown),
         "resonance_count": shown.resonances.count(),
         "resonated": resonated,
     }

@@ -97,6 +97,7 @@ class PageTests(StaticLiveServerTestCase):
         )
         story.phenomena.set(Phenomenon.from_names([f"Test phenomenon {n}" for n in range(8)]))
         experience(reader, title="Test answer", in_response_to=story)
+        experience(reader, title="Test related story", practice=practice)
         Resonance.objects.create(member=reader, experience=story)
         idea = Idea.objects.create(
             author=self.member, title="Test " + "long idea " * 10, body="Test body."
