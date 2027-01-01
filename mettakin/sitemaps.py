@@ -2,7 +2,7 @@ from django.contrib.auth.models import AnonymousUser
 from django.contrib.sitemaps import Sitemap
 from django.urls import reverse
 
-from experiences.models import Experience
+from experiences.models import Experience, Phenomenon, Practice
 
 
 class StorySitemap(Sitemap):
@@ -21,4 +21,19 @@ class PageSitemap(Sitemap):
         return reverse(page)
 
 
-sitemaps = {"stories": StorySitemap, "pages": PageSitemap}
+class PracticeSitemap(Sitemap):
+    def items(self):
+        return Practice.seen_in(Experience.objects.visible_to(AnonymousUser()))
+
+
+class PhenomenonSitemap(Sitemap):
+    def items(self):
+        return Phenomenon.seen_in(Experience.objects.visible_to(AnonymousUser()))
+
+
+sitemaps = {
+    "stories": StorySitemap,
+    "pages": PageSitemap,
+    "practices": PracticeSitemap,
+    "phenomena": PhenomenonSitemap,
+}

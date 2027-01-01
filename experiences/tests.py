@@ -758,6 +758,53 @@ class SearchEngineTests(TestCase):
                 with self.subTest(reader=reader, story=private.pk):
                     self.assertNotContains(response, private.get_absolute_url())
 
+    def test_sitemap_lists_tags_used_by_public_stories_once_without_metadata(self):
+        author = member()
+        practice = Practice.named("Test public practice")
+        phenomenon = Phenomenon.named("Test public phenomenon")
+        for _ in range(2):
+            story = experience(author, practice=practice)
+            story.phenomena.add(phenomenon)
+        community = experience(author, Experience.Visibility.COMMUNITY, practice=practice)
+        community.phenomena.add(phenomenon)
+
+        response = self.client.get(reverse("sitemap"), secure=True)
+        self.assertEqual(response.status_code, 200)
+        urls = ElementTree.fromstring(response.content)
+        for tag in (practice, phenomenon):
+            with self.subTest(tag=tag):
+                location = f"https://testserver{tag.get_absolute_url()}"
+                entries = [url for url in urls if url.findtext("{*}loc") == location]
+                self.assertEqual(len(entries), 1)
+                self.assertEqual([child.tag.rsplit("}", 1)[-1] for child in entries[0]], ["loc"])
+
+    def test_sitemap_omits_tags_not_used_by_any_publicly_readable_story(self):
+        author, withdrawn = member(), member("test-withdrawn")
+        community = experience(author, Experience.Visibility.COMMUNITY)
+        hidden = experience(author, hidden_reason="Test reason.")
+        story = experience(withdrawn)
+        tags = []
+        for name, private in (("community", community), ("hidden", hidden), ("withdrawn", story)):
+            practice = Practice.named(f"Test {name} practice")
+            phenomenon = Phenomenon.named(f"Test {name} phenomenon")
+            private.practice = practice
+            private.save(update_fields=["practice"])
+            private.phenomena.add(phenomenon)
+            tags.extend((practice, phenomenon))
+        tags.extend(
+            (Practice.named("Test unused practice"), Phenomenon.named("Test unused phenomenon"))
+        )
+        withdrawn.withdraw_consent()
+
+        for reader in (None, author):
+            if reader:
+                self.client.force_login(reader)
+            response = self.client.get(reverse("sitemap"))
+            self.assertEqual(response.status_code, 200)
+            for tag in tags:
+                with self.subTest(reader=reader, tag=tag):
+                    self.assertNotContains(response, tag.get_absolute_url())
+
     def test_home_page_says_what_it_is(self):
         response = self.client.get(reverse("home"))
         self.assertContains(response, "<title>Meditation experiences, in people's own words")
